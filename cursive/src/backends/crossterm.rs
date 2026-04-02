@@ -47,6 +47,12 @@ pub struct Backend {
     current_style: Cell<theme::ColorPair>,
 
     stdout: RefCell<BufWriter<Stdout>>,
+
+    /// Last character cell position reported by mouse move event.
+    /// Used to suppress duplicate Moved events so that the event
+    /// loop wakes up only when the mouse actually enters a new
+    /// cell.
+    last_hover_cell: Cell<Option<(u16, u16)>>,
 }
 
 fn translate_button(button: CMouseButton) -> MouseButton {
@@ -235,6 +241,7 @@ impl Backend {
         Ok(Box::new(Backend {
             current_style: Cell::new(theme::ColorPair::terminal_default()),
             stdout: RefCell::new(BufWriter::new(stdout)),
+            last_hover_cell: Cell::new(None),
         }))
     }
 
@@ -284,8 +291,18 @@ impl Backend {
                     MouseEventKind::Down(button) => MouseEvent::Press(translate_button(button)),
                     MouseEventKind::Up(button) => MouseEvent::Release(translate_button(button)),
                     MouseEventKind::Drag(button) => MouseEvent::Hold(translate_button(button)),
+                    // Pass-through for Moved only when mouse enters a new cell. This prevents
+                    // flooding the event loop. Raw terminal motion reports hundreds of events
+                    // per second, this check filters it to one-per cell.
+                    // NOTE: We are using MouseButton::Left hold event, which is a bit hacky,
+                    // but it works good enough for now.
                     MouseEventKind::Moved => {
-                        return None;
+                        let cell = (column, row);
+                        if self.last_hover_cell.get() == Some(cell) {
+                            return None;
+                        }
+                        self.last_hover_cell.set(Some(cell));
+                        MouseEvent::Hold(MouseButton::Left)
                     }
                     MouseEventKind::ScrollDown => MouseEvent::WheelDown,
                     MouseEventKind::ScrollUp => MouseEvent::WheelUp,
