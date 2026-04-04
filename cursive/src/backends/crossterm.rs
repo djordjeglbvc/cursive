@@ -291,18 +291,17 @@ impl Backend {
                     MouseEventKind::Down(button) => MouseEvent::Press(translate_button(button)),
                     MouseEventKind::Up(button) => MouseEvent::Release(translate_button(button)),
                     MouseEventKind::Drag(button) => MouseEvent::Hold(translate_button(button)),
-                    // Pass-through for Moved only when mouse enters a new cell. This prevents
-                    // flooding the event loop. Raw terminal motion reports hundreds of events
-                    // per second, this check filters it to one-per cell.
-                    // NOTE: We are using MouseButton::Left hold event, which is a bit hacky,
-                    // but it works good enough for now.
+                    // Pass-through for Moved only when mouse enters a new
+                    // cell. This prevents flooding the event loop. Raw
+                    // terminal motion reports hundreds of events per second,
+                    // this check filters it to one-per cell.
                     MouseEventKind::Moved => {
                         let cell = (column, row);
                         if self.last_hover_cell.get() == Some(cell) {
                             return None;
                         }
                         self.last_hover_cell.set(Some(cell));
-                        MouseEvent::Hold(MouseButton::Left)
+                        MouseEvent::Move
                     }
                     MouseEventKind::ScrollDown => MouseEvent::WheelDown,
                     MouseEventKind::ScrollUp => MouseEvent::WheelUp,

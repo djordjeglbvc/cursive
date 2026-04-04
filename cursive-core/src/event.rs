@@ -494,6 +494,8 @@ pub enum MouseEvent {
     WheelUp,
     /// The wheel was moved down.
     WheelDown,
+    /// Mouse was moved by at least one character.
+    Move,
 }
 
 impl MouseEvent {
