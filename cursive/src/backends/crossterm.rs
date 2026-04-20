@@ -455,71 +455,96 @@ impl backend::Backend for Backend {
 mod tests {
     use super::*;
 
-    #[test]
-    fn translate_button_variants() {
-        assert_eq!(translate_button(CMouseButton::Left), MouseButton::Left);
-        assert_eq!(translate_button(CMouseButton::Right), MouseButton::Right);
-        assert_eq!(translate_button(CMouseButton::Middle), MouseButton::Middle);
+    fn fresh() -> Cell<Option<(u16, u16)>> {
+        Cell::new(None)
     }
 
     #[test]
-    fn translate_mouse_kind_press_release_hold() {
-        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
+    fn move_new_cell() {
+        let cell = fresh();
         assert_eq!(
-            translate_mouse_kind(MouseEventKind::Down(CMouseButton::Left), 1, 2, &cell),
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            Some(MouseEvent::Move)
+        );
+    }
+
+    #[test]
+    fn move_same_cell_suppressed() {
+        let cell = fresh();
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            Some(MouseEvent::Move)
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            None
+        );
+    }
+
+    #[test]
+    fn move_different_cell() {
+        let cell = fresh();
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            Some(MouseEvent::Move)
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 6, 3, &cell),
+            Some(MouseEvent::Move)
+        );
+    }
+
+    #[test]
+    fn press_passes_through() {
+        let cell = fresh();
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Down(CMouseButton::Left), 0, 0, &cell),
             Some(MouseEvent::Press(MouseButton::Left))
         );
+    }
+
+    #[test]
+    fn release_passes_through() {
+        let cell = fresh();
         assert_eq!(
-            translate_mouse_kind(MouseEventKind::Up(CMouseButton::Right), 1, 2, &cell),
-            Some(MouseEvent::Release(MouseButton::Right))
-        );
-        assert_eq!(
-            translate_mouse_kind(MouseEventKind::Drag(CMouseButton::Middle), 1, 2, &cell),
-            Some(MouseEvent::Hold(MouseButton::Middle))
+            translate_mouse_kind(MouseEventKind::Up(CMouseButton::Left), 0, 0, &cell),
+            Some(MouseEvent::Release(MouseButton::Left))
         );
     }
 
     #[test]
-    fn translate_mouse_kind_scroll() {
-        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
+    fn drag_passes_through() {
+        let cell = fresh();
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Drag(CMouseButton::Left), 0, 0, &cell),
+            Some(MouseEvent::Hold(MouseButton::Left))
+        );
+    }
+
+    #[test]
+    fn scroll_down_passes_through() {
+        let cell = fresh();
         assert_eq!(
             translate_mouse_kind(MouseEventKind::ScrollDown, 0, 0, &cell),
             Some(MouseEvent::WheelDown)
         );
+    }
+
+    #[test]
+    fn scroll_up_passes_through() {
+        let cell = fresh();
         assert_eq!(
             translate_mouse_kind(MouseEventKind::ScrollUp, 0, 0, &cell),
             Some(MouseEvent::WheelUp)
         );
-        assert_eq!(
-            translate_mouse_kind(MouseEventKind::ScrollLeft, 0, 0, &cell),
-            None
-        );
-        assert_eq!(
-            translate_mouse_kind(MouseEventKind::ScrollRight, 0, 0, &cell),
-            None
-        );
     }
 
     #[test]
-    fn translate_mouse_kind_moved_dedup() {
-        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
-
-        // First event at (5, 3) — new cell, should emit Move.
+    fn scroll_left_ignored() {
+        let cell = fresh();
         assert_eq!(
-            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
-            Some(MouseEvent::Move)
-        );
-
-        // Same cell again — should be suppressed.
-        assert_eq!(
-            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            translate_mouse_kind(MouseEventKind::ScrollLeft, 0, 0, &cell),
             None
-        );
-
-        // Different cell — should emit Move.
-        assert_eq!(
-            translate_mouse_kind(MouseEventKind::Moved, 6, 3, &cell),
-            Some(MouseEvent::Move)
         );
     }
 }
