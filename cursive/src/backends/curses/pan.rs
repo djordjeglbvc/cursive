@@ -31,6 +31,7 @@ pub struct Backend {
 
     key_codes: HashMap<i32, Event>,
     last_mouse_button: Option<MouseButton>,
+    last_hover_cell: Option<(i32, i32)>,
     input_buffer: Option<Event>,
 }
 
@@ -90,6 +91,7 @@ impl Backend {
             pairs: RefCell::new(HashMap::default()),
             key_codes: initialize_keymap(),
             last_mouse_button: None,
+            last_hover_cell: None,
             input_buffer: None,
             window,
         };
@@ -286,7 +288,7 @@ impl Backend {
                 }
                 pancurses::Input::KeyEvent => Event::Refresh,
                 // TODO: mouse support
-                pancurses::Input::KeyMouse => self.parse_mouse_event(),
+                pancurses::Input::KeyMouse => self.parse_mouse_event()?,
                 pancurses::Input::KeyA1 => Event::Refresh,
                 pancurses::Input::KeyA3 => Event::Refresh,
                 pancurses::Input::KeyB2 => Event::Key(Key::NumpadCenter),
@@ -298,9 +300,9 @@ impl Backend {
         }
     }
 
-    fn parse_mouse_event(&mut self) -> Event {
+    fn parse_mouse_event(&mut self) -> Option<Event> {
         let mut mevent = match pancurses::getmouse() {
-            Err(code) => return Event::Unknown(split_i32(code)),
+            Err(code) => return Some(Event::Unknown(split_i32(code))),
             Ok(event) => event,
         };
 
@@ -318,21 +320,18 @@ impl Backend {
         };
 
         if mevent.bstate == pancurses::REPORT_MOUSE_POSITION as mmask_t {
-            // The event is either a mouse drag event,
-            // or a weird double-release event. :S
-            self.last_mouse_button
-                .map(MouseEvent::Hold)
-                .or_else(|| {
-                    // In legacy mode, some buttons overlap,
-                    // so we need to disambiguate.
-                    (mevent.bstate == pancurses::BUTTON5_DOUBLE_CLICKED as mmask_t)
-                        .then_some(MouseEvent::WheelDown)
-                })
-                .map(make_event)
-                .unwrap_or_else(|| {
-                    debug!("We got a mouse drag, but no last mouse pressed?");
-                    Event::Unknown(vec![])
-                })
+            if let Some(btn) = self.last_mouse_button {
+                // Button held — this is a drag.
+                Some(make_event(MouseEvent::Hold(btn)))
+            } else {
+                // Pure hover — no button held.
+                let cell = (mevent.x, mevent.y);
+                if self.last_hover_cell == Some(cell) {
+                    return None; // same cell, suppress
+                }
+                self.last_hover_cell = Some(cell);
+                Some(make_event(MouseEvent::Move))
+            }
         } else {
             // Identify the button
             let mut bare_event = mevent.bstate & ((1 << 25) - 1);
@@ -355,10 +354,10 @@ impl Backend {
                 if let Some(btn) = event.button() {
                     self.last_mouse_button = Some(btn);
                 }
-                make_event(event)
+                Some(make_event(event))
             } else {
                 debug!("No event parsed?...");
-                Event::Unknown(vec![])
+                Some(Event::Unknown(vec![]))
             }
         }
     }
