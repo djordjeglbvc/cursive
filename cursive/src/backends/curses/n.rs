@@ -36,6 +36,11 @@ pub struct Backend {
     // Remember the last pressed button to correctly feed Released Event
     last_mouse_button: Option<MouseButton>,
 
+    // Last character cell reported by a hover move event.
+    // Used to suppress duplicate move events so the event loop only wakes
+    // when the mouse actually enters a new cell.
+    last_hover_cell: Option<(i32, i32)>,
+
     // Sometimes a code from ncurses should be split in two Events.
     //
     // So remember the one we didn't return.
@@ -148,6 +153,7 @@ impl Backend {
             pairs: RefCell::new(HashMap::default()),
             key_codes: initialize_keymap(),
             last_mouse_button: None,
+            last_hover_cell: None,
             input_buffer: None,
         };
 
@@ -204,33 +210,34 @@ impl Backend {
         }
 
         // Is it a UTF-8 starting point?
-        let event = if (32..=255).contains(&ch) && ch != 127 {
-            utf8::read_char(ch as u8, || Some(ncurses::getch() as u8))
+        if (32..=255).contains(&ch) && ch != 127 {
+            let event = utf8::read_char(ch as u8, || Some(ncurses::getch() as u8))
                 .map(Event::Char)
                 .unwrap_or_else(|e| {
                     warn!("Error reading input: {e}");
                     Event::Unknown(vec![ch as u8])
-                })
+                });
+            Some(event)
         } else {
             self.parse_ncurses_char(ch)
-        };
-
-        Some(event)
+        }
     }
 
-    fn parse_ncurses_char(&mut self, ch: i32) -> Event {
+    fn parse_ncurses_char(&mut self, ch: i32) -> Option<Event> {
         // eprintln!("Found {:?}", ncurses::keyname(ch));
         if ch == ncurses::KEY_MOUSE {
             self.parse_mouse_event()
         } else {
-            self.key_codes
-                .get(&ch)
-                .cloned()
-                .unwrap_or_else(|| Event::Unknown(split_i32(ch)))
+            Some(
+                self.key_codes
+                    .get(&ch)
+                    .cloned()
+                    .unwrap_or_else(|| Event::Unknown(split_i32(ch))),
+            )
         }
     }
 
-    fn parse_mouse_event(&mut self) -> Event {
+    fn parse_mouse_event(&mut self) -> Option<Event> {
         let mut mevent = ncurses::MEVENT {
             id: 0,
             x: 0,
@@ -256,19 +263,18 @@ impl Backend {
             };
 
             if mevent.bstate == ncurses::REPORT_MOUSE_POSITION as mmask_t {
-                // The event is either a mouse drag event,
-                // or a weird double-release event. :S
-
-                self.last_mouse_button
-                    .map(MouseEvent::Hold)
-                    .or_else(|| {
-                        // In legacy mode, some buttons overlap,
-                        // so we need to disambiguate.
-                        (mevent.bstate == ncurses::BUTTON5_DOUBLE_CLICKED as mmask_t)
-                            .then_some(MouseEvent::WheelDown)
-                    })
-                    .map(make_event)
-                    .unwrap_or_else(|| Event::Unknown(vec![]))
+                if let Some(btn) = self.last_mouse_button {
+                    // Button held — this is a drag.
+                    Some(make_event(MouseEvent::Hold(btn)))
+                } else {
+                    // Pure hover — no button held.
+                    let cell = (mevent.x, mevent.y);
+                    if self.last_hover_cell == Some(cell) {
+                        return None; // same cell, suppress
+                    }
+                    self.last_hover_cell = Some(cell);
+                    Some(make_event(MouseEvent::Move))
+                }
             } else {
                 // Identify the button
                 let mut bare_event = mevent.bstate & ((1 << 25) - 1);
@@ -300,15 +306,15 @@ impl Backend {
                         }
                         _ => (),
                     }
-                    make_event(event)
+                    Some(make_event(event))
                 } else {
                     debug!("No event parsed?...");
-                    Event::Unknown(vec![])
+                    Some(Event::Unknown(vec![]))
                 }
             }
         } else {
             debug!("Ncurses event not recognized.");
-            Event::Unknown(vec![])
+            Some(Event::Unknown(vec![]))
         }
     }
 }
