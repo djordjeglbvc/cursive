@@ -495,7 +495,39 @@ pub enum MouseEvent {
     WheelUp,
     /// The wheel was moved down.
     WheelDown,
-    /// Mouse was moved by at least one character.
+    /// Hover move of at least one character cell (no button held).
+    ///
+    /// Emitted by: **crossterm**, **ncurses**, **pancurses**, **BLT**.
+    ///
+    /// **Not emitted by termion** — termion has no hover-without-button
+    /// primitive in its API.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cursive_core::event::{Event, EventResult, MouseEvent};
+    ///
+    /// fn on_event(event: Event) -> EventResult {
+    ///     if let Event::Mouse { event: MouseEvent::Move, .. } = event {
+    ///         // handle hover move
+    ///     }
+    ///     EventResult::Ignored
+    /// }
+    /// ```
+    ///
+    /// `button()` always returns `None` for this variant:
+    ///
+    /// ```
+    /// use cursive_core::event::MouseEvent;
+    /// assert_eq!(MouseEvent::Move.button(), None);
+    /// ```
+    ///
+    /// `grabs_focus()` always returns `false` for this variant:
+    ///
+    /// ```
+    /// use cursive_core::event::MouseEvent;
+    /// assert!(!MouseEvent::Move.grabs_focus());
+    /// ```
     Move,
 }
 
