@@ -55,6 +55,35 @@ pub struct Backend {
     last_hover_cell: Cell<Option<(u16, u16)>>,
 }
 
+fn translate_mouse_kind(
+    kind: MouseEventKind,
+    column: u16,
+    row: u16,
+    last_hover_cell: &Cell<Option<(u16, u16)>>,
+) -> Option<MouseEvent> {
+    Some(match kind {
+        MouseEventKind::Down(button) => MouseEvent::Press(translate_button(button)),
+        MouseEventKind::Up(button) => MouseEvent::Release(translate_button(button)),
+        MouseEventKind::Drag(button) => MouseEvent::Hold(translate_button(button)),
+        // Pass-through for Moved only when mouse enters a new cell.
+        // This prevents flooding the event loop. Raw terminal motion
+        // reports hundreds of events per second; this check filters it
+        // to one-per-cell.
+        MouseEventKind::Moved => {
+            let cell = (column, row);
+            if last_hover_cell.get() == Some(cell) {
+                return None;
+            }
+            last_hover_cell.set(Some(cell));
+            MouseEvent::Move
+        }
+        MouseEventKind::ScrollDown => MouseEvent::WheelDown,
+        MouseEventKind::ScrollUp => MouseEvent::WheelUp,
+        // TODO: Currently unsupported.
+        MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => return None,
+    })
+}
+
 fn translate_button(button: CMouseButton) -> MouseButton {
     match button {
         CMouseButton::Left => MouseButton::Left,
@@ -287,29 +316,8 @@ impl Backend {
                 modifiers: _,
             }) => {
                 let position = (column, row).into();
-                let event = match kind {
-                    MouseEventKind::Down(button) => MouseEvent::Press(translate_button(button)),
-                    MouseEventKind::Up(button) => MouseEvent::Release(translate_button(button)),
-                    MouseEventKind::Drag(button) => MouseEvent::Hold(translate_button(button)),
-                    // Pass-through for Moved only when mouse enters a new
-                    // cell. This prevents flooding the event loop. Raw
-                    // terminal motion reports hundreds of events per second,
-                    // this check filters it to one-per cell.
-                    MouseEventKind::Moved => {
-                        let cell = (column, row);
-                        if self.last_hover_cell.get() == Some(cell) {
-                            return None;
-                        }
-                        self.last_hover_cell.set(Some(cell));
-                        MouseEvent::Move
-                    }
-                    MouseEventKind::ScrollDown => MouseEvent::WheelDown,
-                    MouseEventKind::ScrollUp => MouseEvent::WheelUp,
-                    MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {
-                        // TODO: Currently unsupported.
-                        return None;
-                    }
-                };
+                let event =
+                    translate_mouse_kind(kind, column, row, &self.last_hover_cell)?;
 
                 Event::Mouse {
                     event,
@@ -440,5 +448,78 @@ impl backend::Backend for Backend {
 
     fn name(&self) -> &str {
         "crossterm"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translate_button_variants() {
+        assert_eq!(translate_button(CMouseButton::Left), MouseButton::Left);
+        assert_eq!(translate_button(CMouseButton::Right), MouseButton::Right);
+        assert_eq!(translate_button(CMouseButton::Middle), MouseButton::Middle);
+    }
+
+    #[test]
+    fn translate_mouse_kind_press_release_hold() {
+        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Down(CMouseButton::Left), 1, 2, &cell),
+            Some(MouseEvent::Press(MouseButton::Left))
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Up(CMouseButton::Right), 1, 2, &cell),
+            Some(MouseEvent::Release(MouseButton::Right))
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Drag(CMouseButton::Middle), 1, 2, &cell),
+            Some(MouseEvent::Hold(MouseButton::Middle))
+        );
+    }
+
+    #[test]
+    fn translate_mouse_kind_scroll() {
+        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::ScrollDown, 0, 0, &cell),
+            Some(MouseEvent::WheelDown)
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::ScrollUp, 0, 0, &cell),
+            Some(MouseEvent::WheelUp)
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::ScrollLeft, 0, 0, &cell),
+            None
+        );
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::ScrollRight, 0, 0, &cell),
+            None
+        );
+    }
+
+    #[test]
+    fn translate_mouse_kind_moved_dedup() {
+        let cell: Cell<Option<(u16, u16)>> = Cell::new(None);
+
+        // First event at (5, 3) — new cell, should emit Move.
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            Some(MouseEvent::Move)
+        );
+
+        // Same cell again — should be suppressed.
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 5, 3, &cell),
+            None
+        );
+
+        // Different cell — should emit Move.
+        assert_eq!(
+            translate_mouse_kind(MouseEventKind::Moved, 6, 3, &cell),
+            Some(MouseEvent::Move)
+        );
     }
 }
