@@ -72,7 +72,11 @@ impl Backend {
                     self.mouse_position = Vec2::new(x as usize, y as usize);
                     // TODO: find out if a button is pressed?
                     match self.buttons_pressed.iter().next() {
-                        None => Event::Refresh,
+                        None => Event::Mouse {
+                            event: MouseEvent::Move,
+                            position: self.mouse_position,
+                            offset: Vec2::zero(),
+                        },
                         Some(btn) => Event::Mouse {
                             event: MouseEvent::Hold(*btn),
                             position: self.mouse_position,
