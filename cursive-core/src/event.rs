@@ -483,6 +483,7 @@ pub enum MouseButton {
 
 /// Represents a possible event sent by the mouse.
 #[derive(PartialEq, Eq, Clone, Copy, Hash, Debug)]
+#[non_exhaustive]
 pub enum MouseEvent {
     /// A button was pressed.
     Press(MouseButton),
