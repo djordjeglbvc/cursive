@@ -224,6 +224,10 @@ impl Backend {
                     offset: Vec2::zero(),
                 }
             }
+            // NOTE: MouseEvent::Move (hover without button) is not supported on
+            // the termion backend. Termion's event model has no "moved without
+            // button" primitive. Implementing it would require raw escape-code
+            // parsing outside termion's abstraction.
             _ => Event::Unknown(vec![]),
         }
     }
